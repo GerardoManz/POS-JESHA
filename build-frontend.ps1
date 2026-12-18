@@ -24,7 +24,7 @@ $RootAssets = @(
     "platform-empresas.js", "platform-login.js", "platform-session.js",
     "platform-sidebar.js", "productos.js", "proveedores.js", "punto-venta.js",
     "reportes.js", "session.js", "sidebar.js", "sonidos.js", "sucursales.js",
-    "fiscal-state.js", "theme.js", "transferencias.js", "usuarios.js",
+    "fiscal-state.js", "seasonal-snow.js", "theme.js", "transferencias.js", "usuarios.js",
 
     "apple-touch-icon.png", "favicon.ico", "favicon-16x16.png",
     "favicon-32x32.png", "favicon-48x48.png", "favicon-64x64.png",
