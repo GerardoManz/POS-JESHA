@@ -32,7 +32,9 @@
   const RESIZE_DEBOUNCE_MS = 150
   const MAX_DT_S = 0.1 // clamp de delta time tras suspensión
   const COLOR_DARK = [255, 255, 255]
-  const COLOR_LIGHT = [130, 160, 195]
+  const COLOR_LIGHT = [58, 102, 165] // azul acero legible sobre fondo claro
+  const SPRITE_SIZE = 32
+  const SPRITE_VARIANTES = 4
 
   // ── Estado del canvas (solo existe mientras el efecto está montado) ──
   const state = {
@@ -40,6 +42,7 @@
     canvas: null,
     ctx: null,
     particles: [],
+    sprites: [],
     rafId: null,
     lastFrameTime: null,
     width: 0,
@@ -179,6 +182,7 @@
     }
     state.ctx = null
     state.particles.length = 0
+    state.sprites.length = 0
     state.width = 0
     state.height = 0
     state.running = false
@@ -244,23 +248,121 @@
     return window.innerWidth >= 768 ? 28 : 12
   }
 
+  // ════════════════════════════════════════════════════
+  //  SPRITE CACHE OFFSCREEN — copos geométricos de 6 puntas
+  // ════════════════════════════════════════════════════
+  function dibujarCristalOffscreen(variante, colorCss, dpr) {
+    const off = document.createElement('canvas')
+    off.width = Math.round(SPRITE_SIZE * dpr)
+    off.height = Math.round(SPRITE_SIZE * dpr)
+    const c = off.getContext('2d')
+    if (!c) return off
+
+    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const half = SPRITE_SIZE / 2
+    const r = half - 2.5
+    c.translate(half, half)
+    c.strokeStyle = colorCss
+    c.fillStyle = colorCss
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+
+    // Simetría hexagonal (6 brazos a 60°)
+    for (let k = 0; k < 6; k++) {
+      c.save()
+      c.rotate((Math.PI / 3) * k)
+
+      if (variante === 0) {
+        // Cristal clásico minimalista: brazo + ramificación en V
+        c.lineWidth = 1.25
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.lineTo(0, -r)
+        c.moveTo(0, -r * 0.6)
+        c.lineTo(-r * 0.26, -r * 0.82)
+        c.moveTo(0, -r * 0.6)
+        c.lineTo(r * 0.26, -r * 0.82)
+        c.stroke()
+      } else if (variante === 1) {
+        // Cristal dendrítico doble: doble V + faceta interior
+        c.lineWidth = 1.15
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.lineTo(0, -r)
+        c.moveTo(0, -r * 0.45)
+        c.lineTo(-r * 0.24, -r * 0.64)
+        c.moveTo(0, -r * 0.45)
+        c.lineTo(r * 0.24, -r * 0.64)
+        c.moveTo(0, -r * 0.72)
+        c.lineTo(-r * 0.2, -r * 0.9)
+        c.moveTo(0, -r * 0.72)
+        c.lineTo(r * 0.2, -r * 0.9)
+        c.stroke()
+      } else if (variante === 2) {
+        // Estrella hexagonal fina con remate geométrico corto
+        c.lineWidth = 1.2
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.lineTo(0, -r * 0.96)
+        c.moveTo(0, -r * 0.68)
+        c.lineTo(-r * 0.18, -r * 0.82)
+        c.moveTo(0, -r * 0.68)
+        c.lineTo(r * 0.18, -r * 0.82)
+        c.stroke()
+      } else {
+        // Micro-estrella sutil para sensación de profundidad
+        c.lineWidth = 1.1
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.lineTo(0, -r * 0.78)
+        c.stroke()
+      }
+
+      c.restore()
+    }
+
+    // Núcleo hexagonal discreto en variantes de cristal
+    if (variante !== 3) {
+      c.beginPath()
+      c.arc(0, 0, variante === 1 ? 1.8 : 1.3, 0, Math.PI * 2)
+      c.fill()
+    }
+
+    return off
+  }
+
+  function construirSprites() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const rgb = state.colorRGB
+    const colorCss = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'
+    const nuevos = []
+    for (let i = 0; i < SPRITE_VARIANTES; i++) {
+      nuevos.push(dibujarCristalOffscreen(i, colorCss, dpr))
+    }
+    state.sprites = nuevos
+  }
+
   function crearParticula(conYAleatoria) {
+    const radius = 4.0 + Math.random() * 4.5 // 4.0 – 8.5 px (diámetro 8 – 17 px)
     return {
       x: Math.random() * state.width,
-      y: conYAleatoria ? Math.random() * state.height : -4 - Math.random() * 40,
-      radius: 1.2 + Math.random() * 1.8, // 1.2 – 3 px
-      opacity: 0.14 + Math.random() * 0.22, // 0.14 – 0.36
+      y: conYAleatoria ? Math.random() * state.height : -radius - Math.random() * 40,
+      radius: radius,
+      opacity: 0.16 + Math.random() * 0.22, // 0.16 – 0.38
       // 0.25–0.80 px/frame a 60 Hz → px/segundo (normalizado con delta time)
       velocidadY: (0.25 + Math.random() * 0.55) * 60,
       swayAmp: 2 + Math.random() * 6,
       swaySpeed: 0.6 + Math.random() * 0.9,
       swayPhase: Math.random() * Math.PI * 2,
+      angle: Math.random() * Math.PI * 2,
+      spin: Math.random() * 1.1 - 0.55, // -0.55 a +0.55 rad/s
+      spriteIndex: Math.floor(Math.random() * SPRITE_VARIANTES),
     }
   }
 
   function reiniciarParticula(p, desdeArriba) {
     p.x = Math.random() * state.width
-    p.y = desdeArriba ? -4 - Math.random() * 40 : Math.random() * state.height
+    p.y = desdeArriba ? -p.radius - Math.random() * 40 : Math.random() * state.height
   }
 
   function ajustarParticulas() {
@@ -304,22 +406,27 @@
     state.lastFrameTime = ts
 
     ctx.clearRect(0, 0, state.width, state.height)
-    const rgb = state.colorRGB
-    const colorBase = rgb[0] + ',' + rgb[1] + ',' + rgb[2]
 
     for (let i = 0; i < state.particles.length; i++) {
       const p = state.particles[i]
       p.y += p.velocidadY * dt
       p.x += Math.sin((ts / 1000) * p.swaySpeed + p.swayPhase) * p.swayAmp * dt
+      p.angle += p.spin * dt
 
       if (p.y - p.radius > state.height) reiniciarParticula(p, true)
       if (p.x < -p.radius) p.x = state.width + p.radius
       else if (p.x > state.width + p.radius) p.x = -p.radius
 
-      ctx.fillStyle = 'rgba(' + colorBase + ',' + p.opacity + ')'
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2)
-      ctx.fill()
+      const sprite = state.sprites[p.spriteIndex]
+      if (!sprite) continue
+      const size = p.radius * 2
+      const esClaro = state.colorRGB === COLOR_LIGHT
+      ctx.save()
+      ctx.translate(p.x, p.y)
+      ctx.rotate(p.angle)
+      ctx.globalAlpha = esClaro ? Math.min(p.opacity * 1.45, 0.55) : p.opacity
+      ctx.drawImage(sprite, -size / 2, -size / 2, size, size)
+      ctx.restore()
     }
 
     state.rafId = requestAnimationFrame(alFrame)
@@ -331,6 +438,7 @@
   function aplicarTema() {
     const claro = document.documentElement.getAttribute('data-theme') === 'light'
     state.colorRGB = claro ? COLOR_LIGHT : COLOR_DARK
+    if (state.running) construirSprites()
   }
 
   function onTemaCambiado() {

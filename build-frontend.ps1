@@ -2,7 +2,7 @@
 # Whitelist estricta: un asset nuevo no se publica hasta agregarlo aqui y en
 # build-frontend.sh.
 $RootAssets = @(
-    "bitacora.html", "clientes.html", "compras.html", "configuracion.html",
+    "bitacora.html", "clientes.html", "compras.html", "configuracion.html", "conteo-inventario.html",
     "corte-caja.html", "cotizaciones.html", "dashboard.html", "facturar.html",
     "facturas.html", "historial-cortes.html", "historial.html", "importacion.html",
     "index.html", "kardex.html", "login.html", "notas.html", "pedidos.html", "platform-empresas.html",
@@ -10,14 +10,14 @@ $RootAssets = @(
     "proveedores.html", "punto-venta.html", "reportes.html", "sidebar.html",
     "sucursales.html", "transferencias.html", "usuarios.html",
 
-    "bitacora.css", "clientes.css", "compras.css", "configuracion.css",
+    "bitacora.css", "clientes.css", "compras.css", "configuracion.css", "conteo-inventario.css",
     "corte-caja.css", "cotizaciones.css", "dashboard.css", "facturas.css",
     "historial-cortes.css", "historial.css", "kardex.css", "login.css",
     "notas.css", "pagination.css", "pedidos.css", "platform.css", "productos.css",
     "proveedores.css", "punto-venta.css", "reportes.css", "sucursales.css",
     "transferencias.css", "view-transitions.css",
 
-    "bitacora.js", "catalogos-sat.js", "clientes.js", "compras.js",
+    "bitacora.js", "catalogos-sat.js", "clientes.js", "compras.js", "conteo-inventario.js",
     "config.js", "configuracion.js", "corte-caja.js", "cotizaciones.js",
     "dashboard.js", "facturas.js", "historial-cortes.js", "historial.js",
     "importacion.js", "kardex.js", "login.js", "notas.js", "pagination.js", "pedidos.js",

@@ -32,7 +32,7 @@ function getRol() {
 }
 
 const PAGINAS_SUCURSAL_REQUERIDA = new Set([
-  'punto-venta', 'corte-caja', 'historial-cortes', 'historial', 'compras', 'pedidos'
+  'punto-venta', 'corte-caja', 'historial-cortes', 'historial', 'compras', 'pedidos', 'conteo-inventario'
 ])
 
 function verificarAutenticacion() {
@@ -264,11 +264,29 @@ function configurarThemeToggle() {
     const theme = window.jeshaTheme.toggleTheme()
     pintarThemeToggle(btn, theme)
 
+    // En sesión delegada (PLATFORM_ADMIN) no hay fila en Usuario del tenant: aplicar solo localmente
+    if (window.jeshaSession?.isDelegated?.()) return
+
     try {
-      await window.apiFetch('/auth/preferencias', {
+      const apiBase = window.__JESHA_API_URL__ || 'http://localhost:3000'
+      const token = window.jeshaSession?.getEffectiveToken?.() || localStorage.getItem('jesha_token') || ''
+      if (!token) return
+      const res = await fetch(`${apiBase}/auth/preferencias`, {
         method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({ tema: theme })
       })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.error || `HTTP ${res.status}`)
+      }
+      const data = await res.json().catch(() => null)
+      if (data?.usuario) {
+        localStorage.setItem('jesha_usuario', JSON.stringify(data.usuario))
+      }
     } catch (err) {
       console.warn('No se pudo guardar el tema:', err.message)
       if (window.jeshaToast) jeshaToast('Tema aplicado localmente, pero no se pudo guardar en tu usuario', 'warning')

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <script>
+    if (!localStorage.getItem('jesha_token') && !localStorage.getItem('jesha_delegated_token')) {
+      window.location.replace('login.html')
+    }
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JESHA POS - Modo Conteo de Inventario</title>
+  <link rel="icon" type="image/x-icon" href="favicon.ico" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="dashboard.css" />
+  <link rel="stylesheet" href="view-transitions.css" />
+  <link rel="stylesheet" href="conteo-inventario.css" />
+</head>
+<body data-page="conteo-inventario">
+<div class="app-shell">
+  <div id="sidebar-container"></div>
+
+  <main class="content">
+    <header class="content-header conteo-page-header">
+      <div>
+        <h2>Modo Conteo de Inventario</h2>
+        <p id="conteo-subtitulo">Conteo físico por sucursal</p>
+      </div>
+      <div class="conteo-header-actions">
+        <span id="conteo-red-badge" class="conteo-net-badge" style="display:none;">Sin conexión</span>
+        <a href="productos.html" class="btn-secondary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+          </svg>
+          Volver a Inventario
+        </a>
+      </div>
+    </header>
+
+    <!-- ══ ESTADO: SIN SESIÓN ACTIVA ══ -->
+    <section id="vista-sin-sesion" class="conteo-sin-sesion" style="display:none;">
+      <div id="panel-iniciar-conteo" class="conteo-surface" style="display:none;">
+        <div class="conteo-panel-head">
+          <h3>Iniciar nueva sesión de conteo</h3>
+          <p class="conteo-muted">Solo puede existir un conteo en curso por sucursal. Lo que no se cuente nunca se modifica.</p>
+        </div>
+        <form id="form-iniciar-conteo" class="conteo-form-inicio">
+          <div class="conteo-form-row">
+            <div class="conteo-field">
+              <label for="inicio-nombre">Nombre de la sesión</label>
+              <input type="text" id="inicio-nombre" class="conteo-input" maxlength="120" required />
+            </div>
+            <div class="conteo-field">
+              <label for="inicio-notas">Notas (opcional)</label>
+              <input type="text" id="inicio-notas" class="conteo-input" maxlength="500" placeholder="Ej. Pasillo de plomería y tornillería" />
+            </div>
+          </div>
+          <div class="conteo-switches-row">
+            <label class="conteo-switch-label">
+              <input type="checkbox" id="inicio-ciego" />
+              <span><strong>Conteo ciego</strong> (oculta stock del sistema a empleados y precios)</span>
+            </label>
+            <label class="conteo-switch-label">
+              <input type="checkbox" id="inicio-reacomodo" />
+              <span><strong>Permitir ajustes opcionales</strong> (claves, mínimo, precio y categoría)</span>
+            </label>
+          </div>
+          <div>
+            <button type="submit" id="btn-iniciar-conteo" class="btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+              Iniciar Conteo
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="panel-operativo-sin-sesion" class="conteo-surface conteo-empty-state" style="display:none;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+        </svg>
+        <h3>No hay un conteo de inventario activo en esta sucursal</h3>
+        <p class="conteo-muted">Pide a un administrador que inicie una sesión para comenzar a contar.</p>
+        <button type="button" id="btn-refrescar-estado" class="btn-secondary">Actualizar</button>
+      </div>
+
+      <div id="panel-historial-conteos" class="conteo-surface" style="display:none;">
+        <div class="conteo-panel-head">
+          <h3>Historial de conteos</h3>
+        </div>
+        <div id="historial-conteos-lista" class="conteo-list-stack"></div>
+      </div>
+    </section>
+
+    <!-- ══ ESTADO: SESIÓN ACTIVA ══ -->
+    <section id="vista-sesion-activa" style="display:none;">
+      <div class="conteo-sticky-bar conteo-surface">
+        <div class="conteo-sticky-top">
+          <div class="conteo-sesion-meta">
+            <span id="sesion-folio" class="conteo-folio-pill">CNT-—</span>
+            <strong id="sesion-nombre" class="conteo-sesion-nombre">—</strong>
+            <span id="badge-ciego" class="conteo-flag-badge ciego" style="display:none;">Conteo Ciego</span>
+            <span id="badge-reacomodo" class="conteo-flag-badge reacomodo" style="display:none;">Ajustes Opcionales</span>
+          </div>
+          <div id="controles-admin-sesion" class="conteo-admin-switches" style="display:none;">
+            <label class="conteo-mini-switch">
+              <input type="checkbox" id="switch-ciego-vivo" />
+              <span>Ciego</span>
+            </label>
+            <label class="conteo-mini-switch">
+              <input type="checkbox" id="switch-reacomodo-vivo" />
+              <span>Ajustes opcionales</span>
+            </label>
+            <button type="button" id="btn-guardar-conteo-header" class="btn-guardar-conteo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+                <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+              </svg>
+              Guardar conteo de inventario
+            </button>
+          </div>
+        </div>
+
+        <div class="conteo-progress-wrap">
+          <div class="conteo-progress-track">
+            <div id="conteo-progress-fill" class="conteo-progress-fill" style="width:0%;"></div>
+          </div>
+          <span id="conteo-progress-pct" class="conteo-progress-pct">0%</span>
+        </div>
+
+        <div class="conteo-kpis-row">
+          <div class="conteo-kpi"><span>Contados</span><strong id="kpi-contados">0</strong></div>
+          <div class="conteo-kpi"><span>Pendientes</span><strong id="kpi-pendientes">0</strong></div>
+          <div class="conteo-kpi"><span>Pend. c/ stock</span><strong id="kpi-pendientes-stock">0</strong></div>
+          <div class="conteo-kpi" id="kpi-diferencias-wrap"><span>Con diferencias</span><strong id="kpi-diferencias">0</strong></div>
+        </div>
+      </div>
+
+      <div class="conteo-tabs" role="tablist">
+        <button type="button" class="conteo-tab active" data-tab="contar">Contar</button>
+        <button type="button" class="conteo-tab" data-tab="diferencias" id="tab-diferencias-btn" style="display:none;">Diferencias</button>
+        <button type="button" class="conteo-tab" data-tab="no-encontrados">No encontrados <span id="badge-no-encontrados" class="conteo-tab-count">0</span></button>
+      </div>
+
+      <!-- TAB 1: CONTAR -->
+      <div id="panel-tab-contar">
+        <div class="conteo-search-panel conteo-surface">
+          <div class="conteo-search-row">
+            <div class="conteo-search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+              </svg>
+              <input type="text" id="conteo-search-input" class="conteo-search-input" placeholder="Escanea código o escribe nombre..." autocomplete="off" />
+              <button type="button" id="btn-voz-conteo" class="conteo-btn-voz" title="Buscar por voz" hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/><path d="M8 22h8"/>
+                </svg>
+              </button>
+            </div>
+            <button type="button" id="btn-anotar-no-encontrado" class="btn-secondary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              No encontrado
+            </button>
+          </div>
+
+          <div id="ultimos-contados-wrap" class="conteo-ultimos-wrap" style="display:none;">
+            <span class="conteo-ultimos-label">Últimos:</span>
+            <div id="ultimos-contados-chips" class="conteo-ultimos-chips"></div>
+          </div>
+
+          <div class="conteo-filtros-pills">
+            <button type="button" class="conteo-pill active" data-filtro="PENDIENTES">Pendientes</button>
+            <button type="button" class="conteo-pill destacado" data-filtro="PENDIENTES_CON_STOCK">Pendientes con stock</button>
+            <button type="button" class="conteo-pill" data-filtro="CONTADOS">Contados</button>
+            <button type="button" class="conteo-pill" data-filtro="CON_DIFERENCIA" id="pill-con-diferencia">Con diferencias</button>
+            <button type="button" class="conteo-pill" data-filtro="TODOS">Todos</button>
+          </div>
+        </div>
+
+        <!-- Grid de tarjetas nativo JESHA -->
+        <div id="conteo-resultados-lista" class="conteo-grid"></div>
+
+        <div id="conteo-paginacion" class="conteo-paginacion" style="display:none;">
+          <button type="button" id="btn-conteo-prev" class="btn-secondary">← Anterior</button>
+          <span id="conteo-pag-info" class="conteo-muted">Página 1 de 1</span>
+          <button type="button" id="btn-conteo-next" class="btn-secondary">Siguiente →</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: DIFERENCIAS (Solo Admins) -->
+      <div id="panel-tab-diferencias" style="display:none;">
+        <div class="conteo-surface conteo-admin-toolbar">
+          <button type="button" id="btn-aplicar-todos" class="btn-primary">Aplicar todos los pendientes</button>
+          <button type="button" id="btn-exportar-conteo" class="btn-secondary">Exportar Excel</button>
+          <button type="button" id="btn-cerrar-conteo" class="btn-guardar-conteo">Guardar conteo de inventario</button>
+          <button type="button" id="btn-cancelar-conteo" class="conteo-btn-danger">Cancelar conteo</button>
+        </div>
+        <div id="diferencias-lista" class="conteo-list-stack"></div>
+      </div>
+
+      <!-- TAB 3: NO ENCONTRADOS -->
+      <div id="panel-tab-no-encontrados" style="display:none;">
+        <div class="conteo-surface">
+          <div id="no-encontrados-lista" class="conteo-list-stack"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ══ MODAL DE CAPTURA (Único obligatorio: Cantidad; Opcionales colapsados) ══ -->
+<div id="modal-captura" class="conteo-modal-overlay" style="display:none;">
+  <div id="modal-captura-card" class="conteo-modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-captura-titulo"></div>
+</div>
+
+<!-- ══ MODAL GUARDAR CONTEO DE INVENTARIO (FINALIZAR Y APLICAR) ══ -->
+<div id="modal-guardar-conteo" class="conteo-modal-overlay" style="display:none;">
+  <div class="conteo-modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-guardar-titulo">
+    <div class="conteo-modal-head">
+      <h3 id="modal-guardar-titulo">Guardar conteo de inventario</h3>
+      <button type="button" id="btn-cerrar-modal-guardar" class="conteo-modal-close">&times;</button>
+    </div>
+
+    <form id="form-guardar-conteo" class="conteo-form-inicio">
+      <div class="conteo-guardar-resumen">
+        <div class="conteo-kpi"><span>Contados</span><strong id="guardar-kpi-contados">0</strong></div>
+        <div class="conteo-kpi"><span>Pendientes sin contar</span><strong id="guardar-kpi-pendientes">0</strong></div>
+        <div class="conteo-kpi"><span>Con diferencias</span><strong id="guardar-kpi-diferencias">0</strong></div>
+      </div>
+
+      <div class="conteo-guardar-nota">
+        Los productos no contados <strong>conservan su stock actual sin cambios</strong> (nunca se ponen en cero).
+      </div>
+
+      <label class="conteo-switch-label">
+        <input type="checkbox" id="guardar-aplicar-pendientes" checked />
+        <span>Aplicar ajustes de stock de los productos contados al guardar</span>
+      </label>
+
+      <div id="guardar-password-wrap" class="conteo-guardar-password-wrap" style="display:none;">
+        <div id="guardar-alerta-incompleto" class="conteo-ya-contado-aviso"></div>
+        <div class="conteo-field">
+          <label for="guardar-password-input">Tu contraseña de usuario *</label>
+          <input type="password" id="guardar-password-input" class="conteo-input" autocomplete="current-password" placeholder="Ingresa tu contraseña para confirmar" />
+        </div>
+      </div>
+
+      <div id="guardar-modal-error" class="conteo-modal-error" style="display:none;"></div>
+
+      <div class="conteo-modal-actions">
+        <button type="button" id="btn-cancelar-modal-guardar" class="btn-secondary">Cancelar</button>
+        <button type="submit" id="btn-confirmar-guardar-conteo" class="btn-guardar-conteo">Confirmar y guardar conteo</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ══ MODAL NO ENCONTRADO ══ -->
+<div id="modal-no-encontrado" class="conteo-modal-overlay" style="display:none;">
+  <div class="conteo-modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-ne-titulo">
+    <div class="conteo-modal-head">
+      <h3 id="modal-ne-titulo">Anotar producto no encontrado</h3>
+      <button type="button" id="btn-cerrar-modal-ne" class="conteo-modal-close">&times;</button>
+    </div>
+    <form id="form-no-encontrado" class="conteo-form-inicio">
+      <div class="conteo-field">
+        <label for="ne-codigo">Código (opcional)</label>
+        <input type="text" id="ne-codigo" class="conteo-input" maxlength="80" placeholder="Código de barras o etiqueta" />
+      </div>
+      <div class="conteo-field">
+        <label for="ne-descripcion">Descripción / Ubicación *</label>
+        <input type="text" id="ne-descripcion" class="conteo-input" maxlength="200" required placeholder="Ej. Caja de pijas #8 pasillo 3" />
+      </div>
+      <div class="conteo-field">
+        <label for="ne-cantidad">Cantidad estimada (opcional)</label>
+        <input type="number" id="ne-cantidad" class="conteo-input" step="0.001" min="0" placeholder="0" />
+      </div>
+      <div class="conteo-modal-actions">
+        <button type="button" id="btn-cancelar-modal-ne" class="btn-secondary">Cancelar</button>
+        <button type="submit" class="btn-primary">Guardar reporte</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="sonidos.js"></script>
+<script src="session.js"></script>
+<script src="sidebar.js"></script>
+<script src="seasonal-snow.js"></script>
+<script src="conteo-inventario.js"></script>
+</body>
+</html>

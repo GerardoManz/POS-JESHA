@@ -192,7 +192,7 @@ function aplicarPermisosProductos() {
   if (ES_ADMIN) return
 
   // Ocultar botones de administración
-  const idsAdmin = ['btn-nuevo-producto', 'btn-subir-inventario', 'btn-subir-solo-nuevos', 'btn-descargar-plantilla', 'btn-subir-plantilla', 'btn-exportar-productos']
+  const idsAdmin = ['btn-nuevo-producto', 'btn-subir-inventario', 'btn-exportar-productos']
   idsAdmin.forEach(id => {
     const el = document.getElementById(id)
     if (el) el.style.display = 'none'

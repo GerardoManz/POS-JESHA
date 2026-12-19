@@ -68,6 +68,7 @@ model Empresa {
   HistorialPrecioProducto HistorialPrecioProducto[]
   Nota                    Nota[]
   NotaDestinatario        NotaDestinatario[]
+  ConteoInventario        ConteoInventario[]
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -477,12 +478,14 @@ model Producto {
   Promocion                      Promocion[]                      @relation("PromocionProducto")
   TransferenciaInventarioDetalle TransferenciaInventarioDetalle[]
   HistorialPrecioProducto        HistorialPrecioProducto[]
+  ConteoInventarioDetalle        ConteoInventarioDetalle[]
 
   @@unique([empresaId, codigoInterno])
   @@unique([empresaId, codigoBarras])
   @@index([codigoBarras])
   @@index([codigoInterno])
   @@index([empresaId])
+  @@index([empresaId, tipo, activo])
   @@index([nombre])
 }
 
@@ -563,6 +566,7 @@ model Sucursal {
   TransferenciaDestino    TransferenciaInventario[] @relation("SucursalDestinoTransferencia")
   HistorialPrecioProducto HistorialPrecioProducto[]
   Nota                    Nota[]                    @relation("NotaSucursal")
+  ConteoInventario        ConteoInventario[]
 
   @@unique([id, empresaId])
   @@index([empresaId])
@@ -778,6 +782,10 @@ model Usuario {
   NotaDestinatarioDirecto    Nota[]                    @relation("NotaUsuarioDestinatario")
   NotaRetirada               Nota[]                    @relation("NotaRetiradaPor")
   NotaDestinatario           NotaDestinatario[]        @relation("NotaDestinatarioUsuario")
+  ConteoInventarioCreado     ConteoInventario[]        @relation("ConteoCreadoPor")
+  ConteoInventarioCerrado    ConteoInventario[]        @relation("ConteoCerradoPor")
+  ConteoDetalleContado       ConteoInventarioDetalle[] @relation("ConteoDetalleContadoPor")
+  ConteoDetalleAplicado      ConteoInventarioDetalle[] @relation("ConteoDetalleAplicadoPor")
 
   @@unique([empresaId, username])
   @@unique([id, empresaId])
@@ -1402,4 +1410,69 @@ enum ModoCapturaDetalle {
   CANTIDAD
   IMPORTE
   CONVERSION
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  Modo Conteo de Inventario (aditivo)
+// ════════════════════════════════════════════════════════════════════
+
+enum EstadoConteoInventario {
+  EN_CURSO
+  CERRADO
+  CANCELADO
+}
+
+enum EstadoDetalleConteo {
+  CONTADO
+  APLICADO
+}
+
+model ConteoInventario {
+  id                     Int                       @id @default(autoincrement())
+  empresaId              Int
+  sucursalId             Int
+  folio                  String
+  nombre                 String
+  notas                  String?
+  estado                 EstadoConteoInventario    @default(EN_CURSO)
+  permitirReacomodo      Boolean                   @default(false)
+  conteoCiego            Boolean                   @default(false)
+  totalProductosSnapshot Int?
+  noEncontradosJson      Json?
+  creadoPorId            Int
+  cerradoPorId           Int?
+  creadoEn               DateTime                  @default(now())
+  cerradoEn              DateTime?
+  Empresa                Empresa                   @relation(fields: [empresaId], references: [id])
+  Sucursal               Sucursal                  @relation(fields: [sucursalId], references: [id])
+  CreadoPor              Usuario                   @relation("ConteoCreadoPor", fields: [creadoPorId], references: [id])
+  CerradoPor             Usuario?                  @relation("ConteoCerradoPor", fields: [cerradoPorId], references: [id])
+  detalles               ConteoInventarioDetalle[]
+
+  @@unique([empresaId, folio])
+  @@index([empresaId, sucursalId, estado])
+}
+
+model ConteoInventarioDetalle {
+  id                   Int                 @id @default(autoincrement())
+  conteoId             Int
+  productoId           Int
+  stockSistemaAlContar Decimal             @db.Decimal(10, 3)
+  stockContado         Decimal             @db.Decimal(10, 3)
+  diferencia           Decimal             @db.Decimal(10, 3)
+  estado               EstadoDetalleConteo @default(CONTADO)
+  contadoPorId         Int
+  contadoEn            DateTime            @default(now())
+  aplicadoPorId        Int?
+  aplicadoEn           DateTime?
+  notas                String?
+  capturasJson         Json?
+  Conteo               ConteoInventario    @relation(fields: [conteoId], references: [id], onDelete: Cascade)
+  Producto             Producto            @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  ContadoPor           Usuario             @relation("ConteoDetalleContadoPor", fields: [contadoPorId], references: [id])
+  AplicadoPor          Usuario?            @relation("ConteoDetalleAplicadoPor", fields: [aplicadoPorId], references: [id])
+
+  @@unique([conteoId, productoId])
+  @@index([conteoId, estado])
+  @@index([productoId])
 }

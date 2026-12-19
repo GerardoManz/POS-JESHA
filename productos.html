@@ -131,28 +131,15 @@
         Subir Inventario
       </button>
 
-      <!-- BOTÓN SUBIR SOLO NUEVOS ← NUEVO -->
-      <button id="btn-subir-solo-nuevos" class="btn-upload-inv" style="background:rgba(245,158,11,0.08);border-color:rgba(245,158,11,0.25);color:#f59e0b;">
+      <!-- BOTÓN MODO CONTEO (visible para todos los roles operativos y PRECIOS) -->
+      <a href="conteo-inventario.html" id="btn-modo-conteo" class="btn-upload-inv" style="text-decoration:none;background:rgba(96,208,128,0.08);border-color:rgba(96,208,128,0.28);color:var(--success);">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          <path d="m9 14 2 2 4-4"/>
         </svg>
-        Subir Solo Nuevos
-      </button>
-
-      <!-- PLANTILLA CORRECCIÓN -->
-      <button id="btn-descargar-plantilla" class="btn-upload-inv" style="background:rgba(66,165,245,0.08);border-color:rgba(66,165,245,0.25);color:#42a5f5;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-        </svg>
-        Descargar Plantilla Corrección
-      </button>
-      <button id="btn-subir-plantilla" class="btn-upload-inv" style="background:rgba(255,152,0,0.08);border-color:rgba(255,152,0,0.25);color:#ff9800;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-        </svg>
-        Subir Plantilla Corregida
-      </button>
-      <input type="file" id="input-plantilla-correccion" accept=".xlsx" style="display:none;" />
+        Modo Conteo
+      </a>
 
       <!-- BOTÓN EXPORTAR EXCEL -->
       <button id="btn-exportar-productos" class="btn-upload-inv" style="background:rgba(107,157,232,0.08);border-color:rgba(107,157,232,0.25);color:#6b9de8;">

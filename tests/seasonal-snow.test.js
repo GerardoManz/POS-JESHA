@@ -18,7 +18,7 @@ function cuerpo(nombre) {
 }
 
 const PAGINAS = [
-  'bitacora.html', 'clientes.html', 'compras.html', 'configuracion.html',
+  'bitacora.html', 'clientes.html', 'compras.html', 'configuracion.html', 'conteo-inventario.html',
   'corte-caja.html', 'cotizaciones.html', 'dashboard.html', 'facturar.html',
   'facturas.html', 'historial-cortes.html', 'historial.html', 'importacion.html',
   'kardex.html', 'login.html', 'notas.html', 'pedidos.html', 'platform-empresas.html',
@@ -29,7 +29,7 @@ const PAGINAS = [
 // Script de página propio de cada interfaz (el último script con src)
 const SCRIPT_PAGINA = {
   'bitacora.html': 'bitacora.js', 'clientes.html': 'clientes.js',
-  'compras.html': 'compras.js', 'configuracion.html': 'configuracion.js',
+  'compras.html': 'compras.js', 'configuracion.html': 'configuracion.js', 'conteo-inventario.html': 'conteo-inventario.js',
   'corte-caja.html': 'corte-caja.js', 'cotizaciones.html': 'cotizaciones.js',
   'dashboard.html': 'dashboard.js', 'facturar.html': 'catalogos-sat.js',
   'facturas.html': 'facturas.js', 'historial-cortes.html': 'historial-cortes.js',
@@ -185,6 +185,39 @@ describe('seasonal-snow: render y accesibilidad', { concurrency: 1 }, () => {
     const tema = cuerpo('aplicarTema')
     assert.ok(tema.includes("getAttribute('data-theme') === 'light'"))
   })
+
+  it('usa sprite cache offscreen de copos de 6 puntas y lo limpia en detener()', () => {
+    const cristal = cuerpo('dibujarCristalOffscreen')
+    assert.ok(cristal.includes("document.createElement('canvas')"))
+    assert.ok(cristal.includes('k < 6'), 'debe dibujar simetría hexagonal de 6 puntas')
+    assert.ok(cristal.includes('Math.PI / 3'))
+    const cache = cuerpo('construirSprites')
+    assert.ok(cache.includes('Math.min(window.devicePixelRatio || 1, 2)'))
+    assert.ok(cache.includes('state.sprites ='))
+    const stop = cuerpo('detener')
+    assert.ok(stop.includes('state.sprites.length = 0'), 'detener() debe liberar el caché de sprites')
+  })
+
+  it('rota copos normalizados por dt y renderiza con drawImage', () => {
+    const particula = cuerpo('crearParticula')
+    assert.ok(particula.includes('angle:'))
+    assert.ok(particula.includes('spin:'))
+    assert.ok(particula.includes('spriteIndex:'))
+    const frame = cuerpo('alFrame')
+    assert.ok(frame.includes('p.angle += p.spin * dt'))
+    assert.ok(frame.includes('ctx.rotate(p.angle)'))
+    assert.ok(frame.includes('ctx.drawImage(sprite,'))
+    assert.ok(!frame.includes('ctx.arc('), 'alFrame debe usar sprites offscreen y no círculos arc')
+  })
+
+  it('reconstruye el caché de sprites al cambiar el tema y usa color claro legible', () => {
+    const tema = cuerpo('aplicarTema')
+    assert.ok(tema.includes('construirSprites()'))
+    assert.ok(tema.includes('COLOR_LIGHT'))
+    assert.ok(!js.includes('COLOR_LIGHT = [255, 255, 255]'), 'COLOR_LIGHT no debe ser blanco')
+    const inicio = cuerpo('iniciar')
+    assert.ok(inicio.includes('aplicarTema()'))
+  })
 })
 
 describe('seasonal-snow: API de depuración', { concurrency: 1 }, () => {
@@ -217,7 +250,7 @@ describe('seasonal-snow: integración', { concurrency: 1 }, () => {
       const html = read(pagina)
       assert.ok(html.includes('src="seasonal-snow.js"'), `falta seasonal-snow.js en ${pagina}`)
     }
-    assert.equal(PAGINAS.length, 25)
+    assert.equal(PAGINAS.length, 26)
   })
 
   it('el módulo se carga antes del script de página', () => {
