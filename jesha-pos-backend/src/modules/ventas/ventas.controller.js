@@ -13,6 +13,32 @@ const QRCode = require('qrcode')
 const { verifySellerAuthorization } = require('../../security/seller-auth')
 const { verificarStockPostOperacion } = require('../../helpers/verificarStock')
 const { normalizarUnidadVenta, normalizarUnidadCompra, esFraccionable } = require('../../helpers/unidades.helper')
+const { resolverFormaPagoSat } = require('../../helpers/resolverFormaPagoSat')
+
+function evaluarFacturaInicialVenta({ metodoPago, totalEsperado, desglosePagos, ahora = new Date() }) {
+  let facturaEstado = 'DISPONIBLE'
+  let facturaLimite = new Date(ahora)
+
+  if (metodoPago === 'CREDITO_CLIENTE') {
+    facturaEstado = 'BLOQUEADA'
+    facturaLimite = null
+  } else if (metodoPago === 'MIXTO') {
+    const { formaPagoSat } = resolverFormaPagoSat({ metodoPago, total: totalEsperado, desglosePagos })
+    if (formaPagoSat === '01' && totalEsperado > 2000) {
+      facturaEstado = 'BLOQUEADA'
+      facturaLimite.setHours(facturaLimite.getHours() + 72)
+    } else {
+      facturaLimite.setDate(facturaLimite.getDate() + 30)
+    }
+  } else if (metodoPago === 'EFECTIVO' && totalEsperado > 2000) {
+    facturaEstado = 'BLOQUEADA'
+    facturaLimite.setHours(facturaLimite.getHours() + 72)
+  } else {
+    facturaLimite.setDate(facturaLimite.getDate() + 30)
+  }
+
+  return { facturaEstado, facturaLimite }
+}
 
 function getLanIp() {
   const interfaces = os.networkInterfaces()
@@ -445,26 +471,11 @@ exports.crearVenta = async (req, res) => {
     }
 
     const folio = await generarFolio()
-    let facturaEstado = 'DISPONIBLE'
-    let facturaLimite = new Date()
-    if (metodoPago === 'CREDITO_CLIENTE') {
-      facturaEstado = 'BLOQUEADA'
-      facturaLimite = null
-    } else if (metodoPago === 'MIXTO') {
-      // MIXTO: evaluar si algún pago es efectivo y total > 2000
-      const tieneEfectivo = desglosePagos?.some(p => p.metodo === 'EFECTIVO')
-      if (tieneEfectivo && totalEsperado > 2000) {
-        facturaEstado = 'BLOQUEADA'
-        facturaLimite.setHours(facturaLimite.getHours() + 72)
-      } else {
-        facturaLimite.setDate(facturaLimite.getDate() + 30)
-      }
-    } else if (metodoPago === 'EFECTIVO' && totalEsperado > 2000) {
-      facturaEstado = 'BLOQUEADA'
-      facturaLimite.setHours(facturaLimite.getHours() + 72)
-    } else {
-      facturaLimite.setDate(facturaLimite.getDate() + 30)
-    }
+    const { facturaEstado, facturaLimite } = evaluarFacturaInicialVenta({
+      metodoPago,
+      totalEsperado,
+      desglosePagos
+    })
 
     // ── POLÍTICA P0.11: Derivar esCredito exclusivamente del metodoPago ──
     const tieneFlagCredito = req.body.esCreditoCliente === true || req.body.esCreditoCliente === 'true' || req.body.esCredito === true
@@ -2116,3 +2127,5 @@ exports.obtenerDashboardKpis = async (req, res) => {
     res.status(500).json({ error: 'No fue posible cargar los indicadores de ventas. Intenta nuevamente.' })
   }
 }
+
+exports.evaluarFacturaInicialVenta = evaluarFacturaInicialVenta

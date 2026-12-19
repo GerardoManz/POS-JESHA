@@ -20,26 +20,31 @@ const resolverDatosEmisor = require('../../helpers/resolverDatosEmisor')
 const { getFacturapiForEmpresa, verificarFacturacionEmpresa, FiscalError, assertLivemodeConsistente } = require('../../lib/facturapi')
 const { trackFacturapi, isEnabled } = require('../../lib/debug')
 const { buildFacturaScope } = require('../facturas/factura-scope.helper')
+const {
+  FORMA_PAGO_SAT,
+  precargarMovimientosMixtoLegacy,
+  resolverFormaPagoSat
+} = require('../../helpers/resolverFormaPagoSat')
 
 const TASA_IVA   = parseFloat(process.env.TASA_IVA || '0.16')
 const IVA_FACTOR = 1 + TASA_IVA
 
-const FORMA_PAGO_SAT = {
-  EFECTIVO:      '01',
-  DEBITO:        '28',
-  CREDITO:       '04',
-  TRANSFERENCIA: '03'
-}
+const CLAVES_FORMA_PAGO_SAT = new Set(Object.values(FORMA_PAGO_SAT))
 
-function resolverFormaPagoSat(metodoPago) {
-  const forma = FORMA_PAGO_SAT[metodoPago]
-  if (!forma) {
-    throw Object.assign(
-      new Error(`El método de pago ${metodoPago} no es facturable.`),
-      { status: 409, codigo: 'METODO_PAGO_NO_FACTURABLE' }
-    )
+function construirMetadataFormaPago(metadataExistente, resolucion, metodoPagoOriginal) {
+  const base = metadataExistente && typeof metadataExistente === 'object' && !Array.isArray(metadataExistente)
+    ? metadataExistente
+    : {}
+  return {
+    ...base,
+    formaPagoSat: resolucion.formaPagoSat,
+    metodoPagoOriginal,
+    criterioFormaPago: resolucion.criterio,
+    desgloseAplicado: {
+      totalesPorClave: resolucion.totalesPorClave,
+      origen: resolucion.origenDesglose
+    }
   }
-  return forma
 }
 
 const PERIODICIDAD_FACTURAPI = {
@@ -203,7 +208,7 @@ function aplicarDescuentoVenta(items, descuentoVenta, totalVenta) {
   return { bruto, descuento: descuentoPayload, neto: netoPayload }
 }
 
-function buildInvoicePayload({ rfc, razonSocial, regimenFiscal, codigoPostal, usoCfdi, email, metodoPago, detalles, datosEmisor, descuento = 0, totalVenta, lugarExpedicion }) {
+function buildInvoicePayload({ rfc, razonSocial, regimenFiscal, codigoPostal, usoCfdi, email, metodoPago, formaPagoSat, desglosePagos, folio, detalles, datosEmisor, descuento = 0, totalVenta, lugarExpedicion }) {
   const rfcUpper = rfc.trim().toUpperCase()
 
   const items = detalles.map(d => {
@@ -252,6 +257,10 @@ function buildInvoicePayload({ rfc, razonSocial, regimenFiscal, codigoPostal, us
     console.log(`📋 RFC genérico detectado — nombre: "${nombreFinal}", régimen: 616, uso: S01`)
   }
 
+  const paymentForm = (formaPagoSat && CLAVES_FORMA_PAGO_SAT.has(formaPagoSat))
+    ? formaPagoSat
+    : resolverFormaPagoSat({ metodoPago, total: totalVenta, desglosePagos, folio }).formaPagoSat
+
   const payload = {
     customer: {
       legal_name: nombreFinal,
@@ -261,7 +270,7 @@ function buildInvoicePayload({ rfc, razonSocial, regimenFiscal, codigoPostal, us
       address:    { zip: codigoPostal.trim() }
     },
     use:            usoCfdi,
-    payment_form:   resolverFormaPagoSat(metodoPago),
+    payment_form:   paymentForm,
     payment_method: 'PUE',
     address:        { zip: lugarExpedicion || datosEmisor.cp },
     items
@@ -405,6 +414,7 @@ function obtenerCodigoFacturapi(err) {
 // Se inspeccionan las formas conocidas del SDK para no perder un 400
 // cuando el status o código vienen anidados en response/error/body.
 function clasificarErrorTimbrado(err) {
+  if (err?.esErrorDominioLocal) return 'VALIDACION'
   const status = obtenerStatusFacturapi(err)
   const codigo = obtenerCodigoFacturapi(err)
   const reintentables = [408, 409, 425, 429] // timeout/conflicto/rate-limit → inciertos
@@ -538,6 +548,17 @@ exports.obtenerVentaPorToken = async (req, res) => {
         codigo: 'VENTA_CREDITO_FACTURACION_NO_DISPONIBLE'
       })
     }
+    if (venta.metodoPago === 'MIXTO') {
+      try {
+        const movsLegacy = await precargarMovimientosMixtoLegacy(prisma, venta.empresaId, [venta])
+        resolverFormaPagoSat(venta, { movimientosPorFolio: movsLegacy })
+      } catch (err) {
+        if (err?.esErrorDominioLocal) {
+          return res.status(err.status || 409).json({ error: err.message, codigo: err.codigo })
+        }
+        throw err
+      }
+    }
     if (venta.facturaEstado === 'BLOQUEADA') return res.status(400).json({ error: 'Esta venta no puede facturarse en línea (efectivo mayor a $2,000). Solicita tu factura directamente en sucursal.' })
     if (horas > HORAS_LIMITE_QR) return res.status(400).json({ razon: 'TIEMPO_EXPIRADO', error: 'El plazo de autofacturación en línea (3 días) venció. Solicita tu factura directamente en sucursal.' })
     if (venta.facturaEstado === 'VENCIDA' || ahora > new Date(venta.facturaLimite)) return res.status(400).json({ error: 'El plazo para solicitar factura venció. Contacta a la sucursal si necesitas ayuda.' })
@@ -630,6 +651,17 @@ exports.solicitarFactura = async (req, res) => {
         codigo: 'VENTA_CREDITO_FACTURACION_NO_DISPONIBLE'
       })
     }
+    if (venta.metodoPago === 'MIXTO') {
+      try {
+        const movsLegacy = await precargarMovimientosMixtoLegacy(prisma, venta.empresaId, [venta])
+        resolverFormaPagoSat(venta, { movimientosPorFolio: movsLegacy })
+      } catch (err) {
+        if (err?.esErrorDominioLocal) {
+          return res.status(err.status || 409).json({ error: err.message, codigo: err.codigo })
+        }
+        throw err
+      }
+    }
     if (venta.facturaEstado === 'BLOQUEADA') return res.status(400).json({ error: 'Esta venta no puede facturarse en línea. Solicita tu factura directamente en sucursal.' })
     // Gate por canal: QR público = 72h desde la venta; interno (mostrador) = mes fiscal (facturaLimite).
     // Fail-safe: cualquier valor que no sea 'INTERNO' explícito se trata como QR (canal restrictivo).
@@ -651,6 +683,18 @@ exports.solicitarFactura = async (req, res) => {
     const servMalo = primerServicioInvalido(venta.DetalleVenta)
     if (servMalo) {
       return res.status(400).json({ error: `Servicio "${servMalo}" sin clave SAT de 8 dígitos. Corrige el producto antes de facturar.` })
+    }
+
+    // Pre-check ANTES del lock: resolver y validar FormaPago SAT (incluyendo MIXTO y fallback legacy).
+    let resolucionFormaPago
+    try {
+      const movsLegacy = await precargarMovimientosMixtoLegacy(prisma, empresaId, [venta])
+      resolucionFormaPago = resolverFormaPagoSat(venta, { movimientosPorFolio: movsLegacy })
+    } catch (err) {
+      if (err?.esErrorDominioLocal) {
+        return res.status(err.status || 409).json({ error: err.message, codigo: err.codigo })
+      }
+      throw err
     }
 
     const total        = parseFloat(venta.total)
@@ -684,7 +728,8 @@ exports.solicitarFactura = async (req, res) => {
       emailSecundario1: sec1 || null,
       emailSecundario2: sec2 || null,
       lugarExpedicion,
-      subtotal, iva, total
+      subtotal, iva, total,
+      metadataJson: construirMetadataFormaPago(null, resolucionFormaPago, venta.metodoPago)
     }
 
     // ── 1) Crear PENDIENTE + FacturaVenta + bloquear venta (transacción corta) ──
@@ -730,6 +775,8 @@ exports.solicitarFactura = async (req, res) => {
         ...buildInvoicePayload({
           rfc: rfcUpper, razonSocial: nombreReceptor, regimenFiscal, codigoPostal,
           usoCfdi, email: emailTrimmed, metodoPago: venta.metodoPago,
+          formaPagoSat: resolucionFormaPago.formaPagoSat,
+          desglosePagos: venta.desglosePagos, folio: venta.folio,
           detalles: venta.DetalleVenta, datosEmisor, lugarExpedicion,
           descuento: venta.descuento, totalVenta: venta.total
         }),
@@ -859,12 +906,13 @@ exports.timbrarManual = async (req, res) => {
       throw err
     }
 
-    // ── POLITICA P0.11: Validar metodoPago de la venta ANTES de tomar el lock ──
+    // ── POLITICA P0.11: Validar metodoPago y resolver FormaPago SAT ANTES de tomar el lock ──
     const ventaIdsPre = await obtenerVentaIdsDeFactura(factura.id, factura.ventaId)
+    let resolucionFormaPagoPre = null
     if (ventaIdsPre.length > 0) {
       const ventasPre = await prisma.venta.findMany({
         where: { id: { in: ventaIdsPre } },
-        select: { id: true, metodoPago: true, facturaEstado: true }
+        select: { id: true, folio: true, total: true, metodoPago: true, desglosePagos: true, facturaEstado: true }
       })
       for (const v of ventasPre) {
         if (v.metodoPago === 'CREDITO_CLIENTE') {
@@ -873,9 +921,15 @@ exports.timbrarManual = async (req, res) => {
         if (v.facturaEstado === 'BLOQUEADA') {
           return res.status(400).json({ error: 'Esta venta está bloqueada para facturación. Solicita tu factura en sucursal.' })
         }
-        if (v.metodoPago === 'MIXTO') {
-          return res.status(409).json({ error: 'La facturación individual de ventas con pago mixto no está disponible. Solicita tu factura en sucursal.', codigo: 'METODO_MIXTO_FACTURACION_NO_DISPONIBLE' })
+      }
+      try {
+        const movsLegacyPre = await precargarMovimientosMixtoLegacy(prisma, factura.empresaId, ventasPre)
+        resolucionFormaPagoPre = resolverFormaPagoSat(ventasPre, { movimientosPorFolio: movsLegacyPre })
+      } catch (err) {
+        if (err?.esErrorDominioLocal) {
+          return res.status(err.status || 409).json({ error: err.message, codigo: err.codigo })
         }
+        throw err
       }
     }
 
@@ -965,12 +1019,23 @@ exports.timbrarManual = async (req, res) => {
       }
 
       // ── Timbrar con idempotency_key ──
+      const resolucionFormaPago = resolucionFormaPagoPre || resolverFormaPagoSat(venta, {
+        movimientosPorFolio: await precargarMovimientosMixtoLegacy(prisma, factura.empresaId, [venta])
+      })
+      const metadataActualizada = construirMetadataFormaPago(f.metadataJson, resolucionFormaPago, venta.metodoPago)
+      await prisma.facturaCfdi.update({
+        where: { id },
+        data: { metadataJson: metadataActualizada }
+      })
+
       const datosEmisor = await resolverDatosEmisor(factura.empresaId)
       invoice = await trackFacturapi('invoices.create', { facturaId: id }, () => fp.invoices.create({
         ...buildInvoicePayload({
           rfc: f.rfcReceptor, razonSocial: f.nombreReceptor, regimenFiscal: f.regimenFiscal,
           codigoPostal: f.cpReceptor, usoCfdi: f.usoCfdi, email: f.emailReceptor,
-          metodoPago: venta.metodoPago, detalles: venta.DetalleVenta, datosEmisor,
+          metodoPago: venta.metodoPago, formaPagoSat: resolucionFormaPago.formaPagoSat,
+          desglosePagos: venta.desglosePagos, folio: venta.folio,
+          detalles: venta.DetalleVenta, datosEmisor,
           lugarExpedicion: f.lugarExpedicion || datosEmisor.cp,
           descuento: venta.descuento, totalVenta: venta.total
         }),

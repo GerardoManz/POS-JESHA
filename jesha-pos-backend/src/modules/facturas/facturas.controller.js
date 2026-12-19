@@ -19,6 +19,7 @@ const { getFacturapiForEmpresa, verificarFacturacionEmpresa, FiscalError, modoAc
 const { trackFacturapi } = require('../../lib/debug')
 const { buildFacturaScope, buildVentaScopeFacturas } = require('./factura-scope.helper')
 const { buildGlobalInvoicePayload, METODOS_GLOBALES, PERIODICIDAD_FACTURAPI } = require('../facturacion/facturacion.controller')
+const { FORMA_PAGO_SAT, precargarMovimientosMixtoLegacy, resolverFormaPagoSat } = require('../../helpers/resolverFormaPagoSat')
 const { mapFacturaState, mapFpError, validateMotivo, buildCancellationResponse } = require('./factura-cancelacion.mapper')
 
 // Helper: ventas asociadas a una factura.
@@ -44,6 +45,69 @@ function agruparVentasGlobalesPorSucursal(ventas) {
 }
 
 exports.agruparVentasGlobalesPorSucursal = agruparVentasGlobalesPorSucursal
+
+function clasificarVentasParaGlobal(ventasCandidatas, metodoPago, movimientosPorFolio) {
+  const incluidas = []
+  const mixtoIncluidas = []
+  const mixtoIrrecuperables = []
+  const resolucionesPorVentaId = new Map()
+
+  for (const venta of ventasCandidatas) {
+    if (venta.metodoPago === metodoPago) {
+      incluidas.push(venta)
+      continue
+    }
+    if (venta.metodoPago !== 'MIXTO') continue
+
+    try {
+      const resolucion = resolverFormaPagoSat(venta, { movimientosPorFolio })
+      if (resolucion.metodoPrincipal === metodoPago) {
+        incluidas.push(venta)
+        mixtoIncluidas.push(venta)
+        resolucionesPorVentaId.set(venta.id, resolucion)
+      }
+    } catch (err) {
+      if (err?.esErrorDominioLocal && err.codigo === 'MIXTO_SIN_DESGLOSE_FACTURABLE') {
+        mixtoIrrecuperables.push(venta)
+      } else {
+        throw err
+      }
+    }
+  }
+
+  return { incluidas, mixtoIncluidas, mixtoIrrecuperables, resolucionesPorVentaId }
+}
+
+function construirMetadataGlobalMixto(ventasGrupo, resolucionesPorVentaId, metodoPago) {
+  const mixtoEnGrupo = ventasGrupo.filter(v => v.metodoPago === 'MIXTO')
+  const totalesCentavos = {}
+
+  for (const venta of mixtoEnGrupo) {
+    const res = resolucionesPorVentaId.get(venta.id)
+    if (!res?.totalesPorClave) continue
+    for (const [clave, monto] of Object.entries(res.totalesPorClave)) {
+      totalesCentavos[clave] = (totalesCentavos[clave] || 0) + Math.round(Number(monto) * 100)
+    }
+  }
+
+  const desglosePorClaveSat = {}
+  for (const [clave, cents] of Object.entries(totalesCentavos)) {
+    desglosePorClaveSat[clave] = parseFloat((cents / 100).toFixed(2))
+  }
+
+  return {
+    formaPagoSat: FORMA_PAGO_SAT[metodoPago],
+    metodoGlobal: metodoPago,
+    mixtoIncluidas: {
+      count: mixtoEnGrupo.length,
+      total: parseFloat(mixtoEnGrupo.reduce((sum, v) => sum + parseFloat(v.total), 0).toFixed(2)),
+      desglosePorClaveSat
+    }
+  }
+}
+
+exports.clasificarVentasParaGlobal = clasificarVentasParaGlobal
+exports.construirMetadataGlobalMixto = construirMetadataGlobalMixto
 
 // Marca la factura CANCELADA y libera sus ventas (DISPONIBLE + procesoFacturaId=null).
 // El índice parcial FacturaCfdi_ventaId_viva_key libera el cupo para re-facturar.
@@ -538,38 +602,36 @@ exports.previewGlobal = async (req, res) => {
     const desdeDate = new Date(desde + 'T00:00:00.000-06:00')
     const hastaDate = new Date(hasta + 'T23:59:59.999-06:00')
 
-    const [ventas, mixtoAggr] = await Promise.all([
-      prisma.venta.findMany({
-        where: {
-          ...whereScope,
-          facturaEstado: 'DISPONIBLE',
-          estado: 'COMPLETADA',
-          metodoPago,
-          creadaEn: { gte: desdeDate, lte: hastaDate }
-        },
-        orderBy: { creadaEn: 'asc' },
-        select: {
-          id: true, folio: true, total: true, metodoPago: true, creadaEn: true, sucursalId: true,
-          Sucursal: { select: { id: true, nombre: true, codigoPostal: true, activa: true } }
-        }
-      }),
-      prisma.venta.aggregate({
-        where: {
-          ...whereScope,
-          facturaEstado: 'DISPONIBLE',
-          estado: 'COMPLETADA',
-          metodoPago: 'MIXTO',
-          creadaEn: { gte: desdeDate, lte: hastaDate }
-        },
-        _count: { id: true },
-        _sum:   { total: true }
-      })
-    ])
+    const ventasCandidatas = await prisma.venta.findMany({
+      where: {
+        ...whereScope,
+        facturaEstado: 'DISPONIBLE',
+        estado: 'COMPLETADA',
+        metodoPago: { in: [metodoPago, 'MIXTO'] },
+        creadaEn: { gte: desdeDate, lte: hastaDate }
+      },
+      orderBy: { creadaEn: 'asc' },
+      select: {
+        id: true, folio: true, total: true, metodoPago: true, desglosePagos: true, creadaEn: true, sucursalId: true,
+        Sucursal: { select: { id: true, nombre: true, codigoPostal: true, activa: true } }
+      }
+    })
 
-    const mixtoCount = mixtoAggr._count.id || 0
-    const mixtoTotal = mixtoAggr._sum.total
-      ? parseFloat(mixtoAggr._sum.total.toFixed(2))
-      : 0
+    const movimientosLegacy = await precargarMovimientosMixtoLegacy(prisma, empresaId, ventasCandidatas)
+    const {
+      incluidas: ventas,
+      mixtoIncluidas,
+      mixtoIrrecuperables
+    } = clasificarVentasParaGlobal(ventasCandidatas, metodoPago, movimientosLegacy)
+
+    const mixtoCount = mixtoIrrecuperables.length
+    const mixtoTotal = parseFloat(
+      mixtoIrrecuperables.reduce((sum, v) => sum + parseFloat(v.total), 0).toFixed(2)
+    )
+    const mixtoIncluidasCount = mixtoIncluidas.length
+    const mixtoIncluidasTotal = parseFloat(
+      mixtoIncluidas.reduce((sum, v) => sum + parseFloat(v.total), 0).toFixed(2)
+    )
 
     const totalRaw = ventas.reduce((sum, v) => sum + parseFloat(v.total), 0)
     const total    = parseFloat(totalRaw.toFixed(2))
@@ -598,7 +660,12 @@ exports.previewGlobal = async (req, res) => {
       ventas,
       resumen: { total, subtotal, iva, count: ventas.length },
       sucursales: grupos,
-      mixto: { count: mixtoCount, total: mixtoTotal }
+      mixto: {
+        count: mixtoCount,
+        total: mixtoTotal,
+        incluidasCount: mixtoIncluidasCount,
+        incluidasTotal: mixtoIncluidasTotal
+      }
     })
   } catch (err) {
     console.error('❌ Error previewGlobal:', err)
@@ -644,20 +711,27 @@ exports.timbrarGlobal = async (req, res) => {
     const datosEmisor = await resolverDatosEmisor(empresaId)
 
     // Re-query con el mismo filtro que previewGlobal: fuente de verdad del timbrado.
-    const ventas = await prisma.venta.findMany({
+    const ventasCandidatas = await prisma.venta.findMany({
       where: {
         ...whereScope,
         facturaEstado: 'DISPONIBLE',
         estado: 'COMPLETADA',
-        metodoPago,
+        metodoPago: { in: [metodoPago, 'MIXTO'] },
         creadaEn: { gte: desdeDate, lte: hastaDate }
       },
       orderBy: { creadaEn: 'asc' },
       select: {
-        id: true, folio: true, total: true, metodoPago: true, sucursalId: true,
+        id: true, folio: true, total: true, metodoPago: true, desglosePagos: true, sucursalId: true,
         Sucursal: { select: { id: true, nombre: true, codigoPostal: true, activa: true } }
       }
     })
+
+    const movimientosLegacy = await precargarMovimientosMixtoLegacy(prisma, empresaId, ventasCandidatas)
+    const { incluidas: ventas, resolucionesPorVentaId } = clasificarVentasParaGlobal(
+      ventasCandidatas,
+      metodoPago,
+      movimientosLegacy
+    )
 
     if (ventas.length === 0) {
       return res.status(400).json({ error: 'No hay ventas DISPONIBLE para el método y rango seleccionados.' })
@@ -693,6 +767,7 @@ exports.timbrarGlobal = async (req, res) => {
       const subtotal = parseFloat((total / 1.16).toFixed(2))
       const iva = parseFloat((total - subtotal).toFixed(2))
       const ventaIds = ventasGrupo.map(venta => venta.id)
+      const metadataGlobal = construirMetadataGlobalMixto(ventasGrupo, resolucionesPorVentaId, metodoPago)
       let factura
 
       try {
@@ -705,11 +780,18 @@ exports.timbrarGlobal = async (req, res) => {
               lugarExpedicion: codigoPostal, subtotal: 0, iva: 0, total: 0,
               estado: 'PENDIENTE_TIMBRADO', tipoFactura: 'GLOBAL',
               procesandoTimbrado: true, procesandoTimbradoEn: new Date(), idempotencyKey: null,
-              periodicidad, mes, anio, fechaInicio: desdeDate, fechaFin: hastaDate
+              periodicidad, mes, anio, fechaInicio: desdeDate, fechaFin: hastaDate,
+              metadataJson: metadataGlobal
             }
           })
           const locked = await tx.venta.updateMany({
-            where: { id: { in: ventaIds }, facturaEstado: 'DISPONIBLE', estado: 'COMPLETADA', metodoPago, ...whereScope },
+            where: {
+              id: { in: ventaIds },
+              facturaEstado: 'DISPONIBLE',
+              estado: 'COMPLETADA',
+              metodoPago: { in: [metodoPago, 'MIXTO'] },
+              ...whereScope
+            },
             data: { facturaEstado: 'PENDIENTE_TIMBRADO', procesoFacturaId: f.id }
           })
           if (locked.count !== ventaIds.length) {

@@ -893,13 +893,18 @@ async function buscarVentaExactaParaFactura(folio) {
 
     // Validaciones — solo DISPONIBLE permite facturar
     if (venta.facturaEstado !== 'DISPONIBLE') {
+      const mensajeBloqueada = venta.metodoPago === 'MIXTO'
+        ? 'Venta con pago mixto bloqueada — forma de pago fiscal efectivo (01) mayor a $2,000'
+        : venta.metodoPago === 'CREDITO_CLIENTE'
+          ? 'Venta a crédito bloqueada — liquida la bitácora y desbloquéala antes de facturar'
+          : 'Venta bloqueada — efectivo mayor a $2,000'
       const mensajes = {
         FACTURADA: 'Esta venta ya fue facturada',
         TIMBRADA: 'Esta venta tiene un CFDI timbrado activo',
         PENDIENTE_TIMBRADO: 'Esta venta tiene un timbrado en proceso',
         CANCELADA: 'Esta venta fue cancelada',
         VENCIDA: 'La ventana de facturación de esta venta venció',
-        BLOQUEADA: 'Venta bloqueada — efectivo mayor a $2,000'
+        BLOQUEADA: mensajeBloqueada
       }
       resultDiv.className = 'venta-search-result error show'
       resultDiv.textContent = mensajes[venta.facturaEstado] || `No disponible (${venta.facturaEstado})`
@@ -1142,8 +1147,15 @@ window.previsualizarGlobal = async function() {
       return
     }
 
+    const avisosMixto = []
+    if (data.mixto && data.mixto.incluidasCount > 0) {
+      avisosMixto.push(`<span>ℹ️ Incluye <strong>${data.mixto.incluidasCount} venta(s) MIXTO</strong> (${fmt(data.mixto.incluidasTotal)}) clasificadas por mayor monto SAT.</span>`)
+    }
     if (data.mixto && data.mixto.count > 0) {
-      mixtoDiv.innerHTML = `<strong>⚠️ ${data.mixto.count} venta(s) MIXTO</strong> (${fmt(data.mixto.total)}) no incluidas en esta global — requieren factura individual o decisión del contador.`
+      avisosMixto.push(`<span><strong>⚠️ ${data.mixto.count} venta(s) MIXTO legacy</strong> (${fmt(data.mixto.total)}) sin desglose recuperable — excluidas de esta global.</span>`)
+    }
+    if (avisosMixto.length > 0) {
+      mixtoDiv.innerHTML = `<div style="display:flex;flex-direction:column;gap:4px;">${avisosMixto.join('')}</div>`
       mixtoDiv.className = 'venta-search-result show'
       mixtoDiv.style.display = 'flex'
     }
