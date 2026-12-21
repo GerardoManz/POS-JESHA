@@ -1196,8 +1196,13 @@
 
   function abrirModalNoEncontrado() {
     document.getElementById('modal-no-encontrado').style.display = 'flex'
-    document.getElementById('ne-codigo').value = document.getElementById('conteo-search-input')?.value?.trim() || ''
-    document.getElementById('ne-descripcion').focus()
+    const q = document.getElementById('conteo-search-input')?.value?.trim() || ''
+    const pareceCodigo = q.length >= 2 && !/\s/.test(q) && /\d/.test(q) && /^[A-Za-z0-9\-_./]{2,80}$/.test(q)
+    const elCodigo = document.getElementById('ne-codigo')
+    const elDesc = document.getElementById('ne-descripcion')
+    if (elCodigo) elCodigo.value = pareceCodigo ? q : ''
+    if (elDesc) elDesc.value = (!pareceCodigo && q) ? q : ''
+    elDesc?.focus()
   }
 
   function cerrarModalNoEncontrado() {
