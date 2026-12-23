@@ -92,4 +92,15 @@ describe('P2 Conteo de Inventario — Frontend contrato y whitelists', () => {
     assert.ok(css.includes('.conteo-calc-empaque {'))
     assert.ok(css.includes('.conteo-card-empaque-tag {'))
   })
+
+  it('permite abrir el modal al dar clic en la imagen y muestra resumen económico en diferencias y cierre', () => {
+    const html = read('conteo-inventario.html')
+    const js = read('conteo-inventario.js')
+    const css = read('conteo-inventario.css')
+    assert.ok(js.includes('conteo-card-image-wrap') && js.includes('Clic para contar o corregir producto'))
+    assert.ok(html.includes('id="diferencias-resumen-economico"'))
+    assert.ok(html.includes('id="guardar-resumen-economico"'))
+    assert.ok(js.includes('renderResumenEconomico'))
+    assert.ok(css.includes('.conteo-econ-grid {'))
+  })
 })

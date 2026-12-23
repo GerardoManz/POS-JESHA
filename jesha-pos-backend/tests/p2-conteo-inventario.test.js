@@ -15,6 +15,7 @@ const {
   normalizarCantidadConteo,
   sanitizarProductoParaRol,
   calcularProgresoConteo,
+  calcularResumenEconomico,
   capturarConteoConDeps,
   cerrarConteoConDeps
 } = require('../src/modules/inventario/conteos.controller')
@@ -488,5 +489,22 @@ describe('P2 Conteo de Inventario — Doble Unidad, Empaques y Granel en Captura
     assert.equal(r.statusCode, 403)
     assert.equal(r.body.codigo, 'CAMPO_OPCIONAL_NO_PERMITIDO')
     assert.equal(env.getDetalle(), null)
+  })
+})
+
+describe('P2 Conteo de Inventario — Resumen Económico (Ahorro / Pérdida)', () => {
+  it('calcula totalEncontrado, totalPerdido y balanceNeto correctamente', () => {
+    const res = calcularResumenEconomico([
+      { impactoEconomico: 250.5 },
+      { impactoEconomico: 100 },
+      { impactoEconomico: -120.25 },
+      { impactoEconomico: 0 },
+      { impactoEconomico: -30.25 }
+    ])
+    assert.equal(res.totalEncontrado, 350.5)
+    assert.equal(res.totalPerdido, 150.5)
+    assert.equal(res.balanceNeto, 200)
+    assert.equal(res.productosEncontrados, 2)
+    assert.equal(res.productosPerdidos, 2)
   })
 })

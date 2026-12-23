@@ -433,7 +433,7 @@
 
       return `
         <article class="conteo-card ${est.cardClass}" data-idx="${idx}">
-          <div class="conteo-card-image-wrap ${img ? '' : 'no-image'}">
+          <div class="conteo-card-image-wrap ${img ? '' : 'no-image'}" data-accion="contar" data-idx="${idx}" role="button" tabindex="0" title="Clic para contar o corregir producto">
             ${img
               ? `<img class="conteo-card-image" src="${esc(img)}" alt="${esc(p.nombre)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('no-image');this.outerHTML=${esc(JSON.stringify(placeholderImgHtml('Sin imagen')))}">`
               : placeholderImgHtml('Sin imagen')}
@@ -477,6 +477,14 @@
         e.stopPropagation()
         abrirModalCaptura(items[Number(btn.dataset.idx)])
       })
+      if (btn.getAttribute('role') === 'button') {
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            abrirModalCaptura(items[Number(btn.dataset.idx)])
+          }
+        })
+      }
     })
     cont.querySelectorAll('[data-accion="ok"]').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -971,11 +979,50 @@
     if (tab === 'diferencias') cargarDiferencias()
   }
 
+  function renderResumenEconomico(elId, econ) {
+    const el = document.getElementById(elId)
+    if (!el) return
+    if (!ES_ADMIN || !econ) {
+      el.style.display = 'none'
+      el.innerHTML = ''
+      return
+    }
+    const enc = Number(econ.totalEncontrado || 0)
+    const per = Number(econ.totalPerdido || 0)
+    const neto = Number(econ.balanceNeto || 0)
+    const claseNeto = neto > 0 ? 'positivo' : (neto < 0 ? 'negativo' : '')
+    const etiquetaNeto = neto >= 0 ? 'Ahorro / Sobrante neto' : 'Pérdida / Faltante neto'
+    const signoNeto = neto > 0 ? '+' : (neto < 0 ? '-' : '')
+
+    el.innerHTML = `
+      <div class="conteo-econ-card positivo">
+        <span>Ahorrado / Encontrado</span>
+        <strong>+${fmtPrecio(enc)}</strong>
+        <small>${Number(econ.productosEncontrados || 0)} prod. sobrantes</small>
+      </div>
+      <div class="conteo-econ-card negativo">
+        <span>Perdido / Faltante</span>
+        <strong>-${fmtPrecio(per)}</strong>
+        <small>${Number(econ.productosPerdidos || 0)} prod. faltantes</small>
+      </div>
+      <div class="conteo-econ-card ${claseNeto}">
+        <span>${etiquetaNeto}</span>
+        <strong>${signoNeto}${fmtPrecio(Math.abs(neto))}</strong>
+        <small>Balance final al costo</small>
+      </div>
+    `
+    el.style.display = 'grid'
+  }
+
   async function cargarDiferencias() {
     if (!ES_ADMIN || !sesionActiva) return
     try {
       const resp = await apiJson(`/inventario/conteos/${sesionActiva.id}/diferencias`)
       const filas = resp.data || []
+      if (resp.resumenEconomico) {
+        sesionActiva.resumenEconomico = resp.resumenEconomico
+      }
+      renderResumenEconomico('diferencias-resumen-economico', resp.resumenEconomico)
       const cont = document.getElementById('diferencias-lista')
       if (filas.length === 0) {
         cont.innerHTML = '<div class="conteo-surface conteo-empty-state"><p class="conteo-muted">Aún no hay productos contados.</p></div>'
@@ -1044,6 +1091,7 @@
     document.getElementById('guardar-kpi-contados').textContent = contados
     document.getElementById('guardar-kpi-pendientes').textContent = pendientes
     document.getElementById('guardar-kpi-diferencias').textContent = conDiferencia
+    renderResumenEconomico('guardar-resumen-economico', sesionActiva.resumenEconomico)
 
     const chkAplicar = document.getElementById('guardar-aplicar-pendientes')
     if (chkAplicar) chkAplicar.checked = true

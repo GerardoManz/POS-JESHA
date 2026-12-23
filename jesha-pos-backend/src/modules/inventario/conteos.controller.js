@@ -183,6 +183,60 @@ function calcularProgresoConteo({ totalElegibles, contados, pendientesConStock, 
   }
 }
 
+function calcularResumenEconomico(filas) {
+  let totalEncontrado = 0
+  let totalPerdido = 0
+  let productosEncontrados = 0
+  let productosPerdidos = 0
+
+  for (const f of (filas || [])) {
+    const impacto = Number(f?.impactoEconomico ?? 0)
+    if (!Number.isFinite(impacto)) continue
+    if (impacto > 0) {
+      totalEncontrado += impacto
+      productosEncontrados++
+    } else if (impacto < 0) {
+      totalPerdido += Math.abs(impacto)
+      productosPerdidos++
+    }
+  }
+
+  const encontrado = parseFloat(totalEncontrado.toFixed(2))
+  const perdido = parseFloat(totalPerdido.toFixed(2))
+  const balanceNeto = parseFloat((encontrado - perdido).toFixed(2))
+
+  return {
+    totalEncontrado: encontrado,
+    totalPerdido: perdido,
+    balanceNeto,
+    productosEncontrados,
+    productosPerdidos
+  }
+}
+
+async function obtenerResumenEconomicoConteo(prismaClient, conteoId) {
+  const rows = await prismaClient.$queryRaw`
+    SELECT
+      COALESCE(SUM(CASE WHEN d.diferencia > 0 THEN d.diferencia * COALESCE(p."costoPromedio", p.costo, 0) ELSE 0 END), 0)::float AS "totalEncontrado",
+      COALESCE(SUM(CASE WHEN d.diferencia < 0 THEN ABS(d.diferencia * COALESCE(p."costoPromedio", p.costo, 0)) ELSE 0 END), 0)::float AS "totalPerdido",
+      COUNT(*) FILTER (WHERE d.diferencia > 0)::int AS "productosEncontrados",
+      COUNT(*) FILTER (WHERE d.diferencia < 0)::int AS "productosPerdidos"
+    FROM "ConteoInventarioDetalle" d
+    JOIN "Producto" p ON p.id = d."productoId"
+    WHERE d."conteoId" = ${conteoId}
+  `
+  const r = rows[0] || {}
+  const encontrado = parseFloat(Number(r.totalEncontrado || 0).toFixed(2))
+  const perdido = parseFloat(Number(r.totalPerdido || 0).toFixed(2))
+  return {
+    totalEncontrado: encontrado,
+    totalPerdido: perdido,
+    balanceNeto: parseFloat((encontrado - perdido).toFixed(2)),
+    productosEncontrados: Number(r.productosEncontrados || 0),
+    productosPerdidos: Number(r.productosPerdidos || 0)
+  }
+}
+
 async function obtenerResumenConteo(prismaClient, empresaId, sucursalId, conteoId) {
   const rows = await prismaClient.$queryRaw`
     SELECT
@@ -274,7 +328,8 @@ async function obtenerActivo(req, res) {
       return res.json({ success: true, data: null })
     }
 
-    const [resumen, ultimos] = await Promise.all([
+    const esAdmin = esAdminConteo(rol)
+    const [resumen, ultimos, resumenEconomico] = await Promise.all([
       obtenerResumenConteo(prisma, empresaId, sucursalId, conteo.id),
       prisma.conteoInventarioDetalle.findMany({
         where: { conteoId: conteo.id, contadoPorId: usuarioId || -1 },
@@ -283,7 +338,8 @@ async function obtenerActivo(req, res) {
         include: {
           Producto: { select: { id: true, nombre: true, codigoInterno: true, unidadVenta: true, esGranel: true } }
         }
-      })
+      }),
+      esAdmin ? obtenerResumenEconomicoConteo(prisma, conteo.id) : Promise.resolve(null)
     ])
 
     const ocultarStock = !esAdminConteo(rol) && conteo.conteoCiego
@@ -305,6 +361,7 @@ async function obtenerActivo(req, res) {
       data: {
         ...conteo,
         resumen,
+        ...(esAdmin ? { resumenEconomico } : {}),
         ultimosContados,
         catalogosUnidades: {
           venta: UNIDADES_VENTA,
@@ -1261,8 +1318,9 @@ async function obtenerDiferencias(req, res) {
     })
 
     filas.sort((a, b) => Math.abs(b.impactoEconomico) - Math.abs(a.impactoEconomico))
+    const resumenEconomico = calcularResumenEconomico(filas)
 
-    return res.json({ success: true, data: filas })
+    return res.json({ success: true, data: filas, resumenEconomico })
   } catch (err) {
     console.error('❌ Error obteniendo diferencias:', err)
     return res.status(500).json({ error: 'No fue posible cargar las diferencias del conteo.' })
@@ -1544,10 +1602,13 @@ async function exportarExcelConteo(req, res) {
       { header: 'Movimientos posteriores', key: 'movs', width: 22 }
     ]
 
+    const filasExcel = []
     for (const d of detalles) {
       const costo = parseFloat(d.Producto?.costoPromedio ?? d.Producto?.costo ?? 0) || 0
       const dif = parseFloat(d.diferencia)
-      ws.addRow({
+      const impacto = parseFloat((dif * costo).toFixed(2))
+      filasExcel.push({ impactoEconomico: impacto })
+      const row = ws.addRow({
         codigo: d.Producto?.codigoInterno || '',
         nombre: d.Producto?.nombre || '',
         unidad: d.Producto?.unidadVenta || 'PZA',
@@ -1555,13 +1616,45 @@ async function exportarExcelConteo(req, res) {
         contado: parseFloat(d.stockContado),
         diferencia: dif,
         costo,
-        impacto: parseFloat((dif * costo).toFixed(2)),
+        impacto,
         usuario: d.ContadoPor?.nombre || '',
         hora: new Date(d.contadoEn).toLocaleString('es-MX'),
         estado: d.estado,
         movs: 'Revisar en sistema'
       })
+      row.getCell('costo').numFmt = '$#,##0.00'
+      row.getCell('impacto').numFmt = '$#,##0.00'
     }
+
+    const resumenEcon = calcularResumenEconomico(filasExcel)
+    ws.addRow({})
+
+    const rowEncontrado = ws.addRow({
+      nombre: `TOTAL AHORRADO / PRODUCTO ENCONTRADO (${resumenEcon.productosEncontrados} prod.)`,
+      impacto: resumenEcon.totalEncontrado
+    })
+    rowEncontrado.font = { bold: true, color: { argb: 'FF15803D' } }
+    rowEncontrado.getCell('impacto').numFmt = '+$#,##0.00;-$#,##0.00;$0.00'
+
+    const rowPerdido = ws.addRow({
+      nombre: `TOTAL PERDIDO / PRODUCTO FALTANTE (${resumenEcon.productosPerdidos} prod.)`,
+      impacto: -resumenEcon.totalPerdido
+    })
+    rowPerdido.font = { bold: true, color: { argb: 'FFB91C1C' } }
+    rowPerdido.getCell('impacto').numFmt = '+$#,##0.00;-$#,##0.00;$0.00'
+
+    const etiquetaBalance = resumenEcon.balanceNeto >= 0
+      ? 'BALANCE NETO FINAL (AHORRO / SOBRANTE)'
+      : 'BALANCE NETO FINAL (PÉRDIDA / FALTANTE)'
+    const rowBalance = ws.addRow({
+      nombre: etiquetaBalance,
+      impacto: resumenEcon.balanceNeto
+    })
+    rowBalance.font = {
+      bold: true,
+      color: { argb: resumenEcon.balanceNeto >= 0 ? 'FF15803D' : 'FFB91C1C' }
+    }
+    rowBalance.getCell('impacto').numFmt = '+$#,##0.00;-$#,##0.00;$0.00'
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Disposition', `attachment; filename="conteo-${conteo.folio}.xlsx"`)
@@ -1583,6 +1676,7 @@ module.exports = {
   normalizarCantidadConteo,
   sanitizarProductoParaRol,
   calcularProgresoConteo,
+  calcularResumenEconomico,
   // Endpoints
   obtenerActivo,
   listarHistorial,

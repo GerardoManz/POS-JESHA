@@ -202,6 +202,7 @@
           <button type="button" id="btn-cerrar-conteo" class="btn-guardar-conteo">Guardar conteo de inventario</button>
           <button type="button" id="btn-cancelar-conteo" class="conteo-btn-danger">Cancelar conteo</button>
         </div>
+        <div id="diferencias-resumen-economico" class="conteo-econ-grid" style="display:none;"></div>
         <div id="diferencias-lista" class="conteo-list-stack"></div>
       </div>
 
@@ -234,6 +235,8 @@
         <div class="conteo-kpi"><span>Pendientes sin contar</span><strong id="guardar-kpi-pendientes">0</strong></div>
         <div class="conteo-kpi"><span>Con diferencias</span><strong id="guardar-kpi-diferencias">0</strong></div>
       </div>
+
+      <div id="guardar-resumen-economico" class="conteo-econ-grid" style="display:none;"></div>
 
       <div class="conteo-guardar-nota">
         Los productos no contados <strong>conservan su stock actual sin cambios</strong> (nunca se ponen en cero).
