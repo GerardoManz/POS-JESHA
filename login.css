@@ -348,6 +348,107 @@ h1 {
   letter-spacing: 0.03em;
 }
 
+/* ── MUÑECO DE NIEVE INTERACTIVO CON FÍSICA 2D (SOLO DICIEMBRE) ── */
+.login-snowman-wrap {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  position: relative;
+  width: 240px;
+  margin-bottom: 18px;
+  user-select: none;
+}
+
+body.is-december-snowman .right-illustration {
+  display: none;
+}
+
+body.is-december-snowman .login-snowman-wrap {
+  display: flex;
+}
+
+body.is-december-snowman .right-bg {
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(217, 119, 87, 0.16) 0%, transparent 62%),
+    radial-gradient(ellipse at 30% 80%, rgba(56, 189, 248, 0.10) 0%, transparent 55%);
+}
+
+.snowman-anchor {
+  width: 220px;
+  height: 230px;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 86%, rgba(226, 232, 240, 0.16) 0%, rgba(226, 232, 240, 0.04) 45%, transparent 72%);
+  pointer-events: none;
+}
+
+.snowman-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.login-snowman-badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fde68a;
+  background: rgba(217, 119, 87, 0.16);
+  border: 1px solid rgba(217, 119, 87, 0.35);
+}
+
+.snowman-reset-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-family: 'Barlow', sans-serif;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+
+.snowman-reset-btn:hover {
+  background: rgba(217, 119, 87, 0.24);
+  border-color: rgba(217, 119, 87, 0.55);
+  transform: translateY(-1px);
+}
+
+.snowman-hint {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  opacity: 0.85;
+  text-align: center;
+}
+
+#jesha-login-snowman-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 950;
+  pointer-events: none;
+}
+
+body.snowman-hover-piece {
+  cursor: grab;
+}
+
+body.snowman-dragging-piece {
+  cursor: grabbing;
+  user-select: none;
+}
+
 @media (max-width: 860px) {
   body {
     padding: 16px;
